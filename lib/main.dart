@@ -8,12 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:file_picker/file_picker.dart';
 
-void main() {
-  runApp(const MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: AuthScreen(),
-  ));
-}
+void main() => runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: AuthScreen()));
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -22,59 +17,47 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final TextEditingController _pinController = TextEditingController();
-  final LocalAuthentication auth = LocalAuthentication();
+  final _pinCtrl = TextEditingController();
+  final auth = LocalAuthentication();
   String _savedPin = "1234";
-  bool _useBiometric = true;
+  bool _useBio = true;
 
   @override
   void initState() {
     super.initState();
-    _loadSecuritySettings();
+    _loadSecurity();
   }
 
-  Future<void> _loadSecuritySettings() async {
+  Future<void> _loadSecurity() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _savedPin = prefs.getString('app_pin') ?? "1234";
-      _useBiometric = prefs.getBool('use_bio') ?? true;
+      _useBio = prefs.getBool('use_bio') ?? true;
     });
-    if (_useBiometric) {
-      _authenticateBiometric();
-    }
+    if (_useBio) _authBio();
   }
 
-  Future<void> _authenticateBiometric() async {
+  Future<void> _authBio() async {
     try {
-      bool canCheck = await auth.canCheckBiometrics && await auth.isDeviceSupported();
-      if (canCheck) {
-        bool authenticated = await auth.authenticate(
+      if (await auth.canCheckBiometrics && await auth.isDeviceSupported()) {
+        bool ok = await auth.authenticate(
           localizedReason: 'استخدم البصمة لفتح مدير الحسابات',
           options: const AuthenticationOptions(biometricOnly: true),
         );
-        if (authenticated && mounted) {
-          _goToHome();
-        }
+        if (ok && mounted) _goHome();
       }
-    } catch (e) {}
+    } catch (_) {}
   }
 
   void _checkPin() {
-    if (_pinController.text == _savedPin) {
-      _goToHome();
+    if (_pinCtrl.text == _savedPin) {
+      _goHome();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('كلمة المرور غير صحيحة! (الافتراضية: 1234)')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('كلمة المرور غير صحيحة! (الافتراضية: 1234)')));
     }
   }
 
-  void _goToHome() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => const HomeScreen()),
-    );
-  }
+  void _goHome() => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +72,7 @@ class _AuthScreenState extends State<AuthScreen> {
             const Text('أدخل كلمة المرور للدخول', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 20),
             TextField(
-              controller: _pinController,
+              controller: _pinCtrl,
               obscureText: true,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
@@ -101,12 +84,9 @@ class _AuthScreenState extends State<AuthScreen> {
               style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
               child: const Text('دخول'),
             ),
-            if (_useBiometric) ...[
+            if (_useBio) ...[
               const SizedBox(height: 15),
-              IconButton(
-                icon: const Icon(Icons.fingerprint, size: 50, color: Colors.blue),
-                onPressed: _authenticateBiometric,
-              ),
+              IconButton(icon: const Icon(Icons.fingerprint, size: 50, color: Colors.blue), onPressed: _authBio),
             ]
           ],
         ),
@@ -123,8 +103,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _accounts = [];
-  List<Map<String, dynamic>> _filteredAccounts = [];
-  final TextEditingController _searchController = TextEditingController();
+  List<Map<String, dynamic>> _filtered = [];
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -134,11 +114,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? data = prefs.getString('accounts_data');
+    final data = prefs.getString('accounts_data');
     if (data != null) {
       setState(() {
         _accounts = List<Map<String, dynamic>>.from(json.decode(data));
-        _filteredAccounts = _accounts;
+        _filtered = _accounts;
       });
     }
   }
@@ -146,105 +126,76 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _saveData() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('accounts_data', json.encode(_accounts));
-    _filterSearch(_searchController.text);
+    _filter(_searchCtrl.text);
   }
 
-  void _filterSearch(String query) {
+  void _filter(String query) {
     setState(() {
       if (query.isEmpty) {
-        _filteredAccounts = _accounts;
+        _filtered = _accounts;
       } else {
         final q = query.toLowerCase();
-        _filteredAccounts = _accounts.where((acc) {
-          final nameMatch = (acc['name'] ?? '').toString().toLowerCase().contains(q);
-          final emailMatch = (acc['email'] ?? '').toString().toLowerCase().contains(q);
-          final sitesMatch = (acc['sites'] as List).any((s) => s.toString().toLowerCase().contains(q));
-          final cardsMatch = (acc['cards'] as List).any((c) => c.toString().toLowerCase().contains(q));
-          return nameMatch || emailMatch || sitesMatch || cardsMatch;
+        _filtered = _accounts.where((acc) {
+          return (acc['name'] ?? '').toString().toLowerCase().contains(q) ||
+              (acc['email'] ?? '').toString().toLowerCase().contains(q) ||
+              (acc['sites'] as List).any((s) => s.toString().toLowerCase().contains(q)) ||
+              (acc['cards'] as List).any((c) => c.toString().toLowerCase().contains(q));
         }).toList();
       }
     });
   }
 
-  Future<void> _exportToTxt() async {
+  Future<void> _exportTxt() async {
     if (_accounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا توجد بيانات لتصديرها!')));
       return;
     }
-
     await Permission.storage.request();
-
-    StringBuffer buffer = StringBuffer();
+    final buf = StringBuffer();
     for (var acc in _accounts) {
-      buffer.writeln("الاسم: ${acc['name'] ?? 'بدون اسم'}");
-      buffer.writeln("الإيميل: ${acc['email']}");
-      buffer.writeln("كلمة السر: ${acc['password']}");
-      buffer.writeln("المواقع: ${(acc['sites'] as List).join(' | ')}");
-      buffer.writeln("البطاقات: ${(acc['cards'] as List).join(' | ')}");
-      buffer.writeln("===================================");
+      buf.writeln("الاسم: ${acc['name'] ?? 'بدون اسم'}");
+      buf.writeln("الإيميل: ${acc['email']}");
+      buf.writeln("كلمة السر: ${acc['password']}");
+      buf.writeln("المواقع: ${(acc['sites'] as List).join(' | ')}");
+      buf.writeln("البطاقات: ${(acc['cards'] as List).join(' | ')}");
+      buf.writeln("===================================");
     }
-
     try {
-      Directory baseDir = Directory('/storage/emulated/0/Download');
-      if (!await baseDir.exists()) {
-        baseDir = (await getExternalStorageDirectory())!;
-      }
-
-      final backupFolder = Directory('${baseDir.path}/MyEmailsBackup');
-      if (!await backupFolder.exists()) {
-        await backupFolder.create(recursive: true);
-      }
-
-      final fileName = 'emails_backup_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}.txt';
-      final file = File('${backupFolder.path}/$fileName');
-      await file.writeAsString(buffer.toString());
-
+      Directory dir = Directory('/storage/emulated/0/Download');
+      if (!await dir.exists()) dir = (await getExternalStorageDirectory())!;
+      final folder = Directory('${dir.path}/MyEmailsBackup');
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final name = 'emails_backup_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}.txt';
+      await File('${folder.path}/$name').writeAsString(buf.toString());
       if (mounted) {
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('تم التصدير بنجاح ✅'),
-            content: Text(
-              'تم إنشاء مجلد خاص وحفظ الملف بداخله:\n\n'
-              'المسار:\nDownload/MyEmailsBackup/$fileName\n\n'
-              'احتفظ بهذا المجلد أو انقله قبل فرمتة الهاتف لتتمكن من استيراده لاحقاً.',
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
-            ],
+            content: Text('تم الحفظ في:\nDownload/MyEmailsBackup/$name'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
           ),
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ في التصدير: $e')));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
     }
   }
 
-  Future<void> _importFromTxt() async {
+  Future<void> _importTxt() async {
     try {
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['txt'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        final file = File(result.files.single.path!);
-        final content = await file.readAsString();
-        final blocks = content.split('===================================');
-
-        int importedCount = 0;
-        for (var block in blocks) {
+      final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt']);
+      if (res != null && res.files.single.path != null) {
+        final content = await File(res.files.single.path!).readAsString();
+        int count = 0;
+        for (var block in content.split('===================================')) {
           if (block.trim().isEmpty) continue;
-          final lines = block.trim().split('\n');
-          String name = '', email = '', password = '';
+          String name = '', email = '', pass = '';
           List<String> sites = [], cards = [];
-
-          for (var line in lines) {
+          for (var line in block.trim().split('\n')) {
             if (line.startsWith('الاسم: ')) name = line.replaceFirst('الاسم: ', '').trim();
             if (line.startsWith('الإيميل: ')) email = line.replaceFirst('الإيميل: ', '').trim();
-            if (line.startsWith('كلمة السر: ')) password = line.replaceFirst('كلمة السر: ', '').trim();
+            if (line.startsWith('كلمة السر: ')) pass = line.replaceFirst('كلمة السر: ', '').trim();
             if (line.startsWith('المواقع: ')) {
               final s = line.replaceFirst('المواقع: ', '').trim();
               if (s.isNotEmpty) sites = s.split(' | ');
@@ -254,40 +205,49 @@ class _HomeScreenState extends State<HomeScreen> {
               if (c.isNotEmpty) cards = c.split(' | ');
             }
           }
-
           if (email.isNotEmpty) {
-            _accounts.add({
-              'name': name.isEmpty ? 'حساب مستورد' : name,
-              'email': email,
-              'password': password,
-              'sites': sites,
-              'cards': cards,
-            });
-            importedCount++;
+            _accounts.add({'name': name.isEmpty ? 'حساب مستورد' : name, 'email': email, 'password': pass, 'sites': sites, 'cards': cards});
+            count++;
           }
         }
-
         await _saveData();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تم استيراد $importedCount حساب بنجاح!')),
-          );
-        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم استيراد $count حساب بنجاح!')));
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر قراءة الملف: $e')));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
     }
   }
 
-  void _showAddDialog([int? index]) {
-    final isEdit = index != null;
-    final nameCtrl = TextEditingController(text: isEdit ? _accounts[index]['name'] : '');
-    final emailCtrl = TextEditingController(text: isEdit ? _accounts[index]['email'] : '');
-    final passCtrl = TextEditingController(text: isEdit ? _accounts[index]['password'] : '');
-    final sitesCtrl = TextEditingController(text: isEdit ? (_accounts[index]['sites'] as List).join(', ') : '');
-    final cardsCtrl = TextEditingController(text: isEdit ? (_accounts[index]['cards'] as List).join(', ') : '');
+  void _showAddDialog([int? idx]) {
+    final isEdit = idx != null;
+    final nameCtrl = TextEditingController(text: isEdit ? _accounts[idx]['name'] : '');
+    final emailCtrl = TextEditingController(text: isEdit ? _accounts[idx]['email'] : '');
+    final passCtrl = TextEditingController(text: isEdit ? _accounts[idx]['password'] : '');
+    final sitesCtrl = TextEditingController(text: isEdit ? (_accounts[idx]['sites'] as List).join(', ') : '');
+    final cardsCtrl = TextEditingController(text: isEdit ? (_accounts[idx]['cards'] as List).join(', ') : '');
 
     showDialog(
       context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isEdit ? 'تعديل الحساب' : 'إضافة حساب جديد'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'الاسم أو التصنيف')),
+              TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'الإيميل')),
+              TextField(controller: passCtrl, decoration: const InputDecoration(labelText: 'كلمة السر')),
+              TextField(controller: sitesCtrl, decoration: const InputDecoration(labelText: 'المواقع (افصل بفاصلة ,)')),
+              TextField(controller: cardsCtrl, decoration: const InputDecoration(labelText: 'أكواد البطاقات (افصل بفاصلة ,)')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              if (emailCtrl.text.trim().isEmpty) return;
+              final item = {
+                'name': nameCtrl.text.trim().isEmpty ? 'بدون اسم' : nameCtrl.text.trim(),
+                'email': emailCtrl.text.trim(),
+                'password': passCtrl.text.trim(),
